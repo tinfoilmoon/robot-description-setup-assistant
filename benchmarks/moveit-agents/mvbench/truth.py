@@ -217,8 +217,9 @@ class Truth:
         def err(x: np.ndarray) -> np.ndarray:
             m = self.link_frames({**base, **dict(zip(names, x, strict=True))})["tcp"]
             dp = target[:3, 3] - m[:3, 3]
-            r = target[:3, :3] @ m[:3, :3].T
-            ang = 0.5 * np.array([r[2, 1] - r[1, 2], r[0, 2] - r[2, 0], r[1, 0] - r[0, 1]])
+            # the full rotation vector: the skew part alone is zero at a half turn too, which
+            # let upside-down grasps count as solved
+            ang = g.rotvec(target[:3, :3] @ m[:3, :3].T)
             return np.concatenate([dp, ang])
 
         for k in range(tries):
