@@ -93,6 +93,27 @@ def angle_between(a: Matrix, b: Matrix) -> float:
     return math.acos(max(-1.0, min(1.0, (np.trace(r) - 1.0) / 2.0)))
 
 
+def rotvec(r: Matrix) -> np.ndarray:
+    """Rotation vector (axis times angle) of a rotation matrix, right up to an angle of pi.
+
+    The skew part of r alone vanishes at an angle of pi, so it cannot tell a half turn from
+    no turn."""
+    r = np.asarray(r, dtype=float)[:3, :3]
+    c = max(-1.0, min(1.0, (float(np.trace(r)) - 1.0) / 2.0))
+    ang = math.acos(c)
+    w = 0.5 * np.array([r[2, 1] - r[1, 2], r[0, 2] - r[2, 0], r[1, 0] - r[0, 1]])
+    s = math.sin(ang)
+    if s > 1e-6:
+        return w * (ang / s)
+    if c > 0:
+        return w
+    # a half turn: the axis is the column of (r + I) / 2 with the largest norm
+    b = (r + np.eye(3)) / 2.0
+    k = int(np.argmax(np.diag(b)))
+    axis = b[:, k] / math.sqrt(max(b[k, k], 1e-12))
+    return axis / np.linalg.norm(axis) * ang
+
+
 def dh_standard(a: float, alpha: float, d: float, theta: float) -> Matrix:
     return rot_z(theta) @ trans(0, 0, d) @ trans(a, 0, 0) @ rot_x(alpha)
 

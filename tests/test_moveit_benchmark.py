@@ -213,6 +213,33 @@ def test_home_is_clear_and_the_gripper_tcp_matches(made, level):
     assert g.angle_between(got, want) < 1e-6
 
 
+def test_rotvec_tells_a_half_turn_from_no_turn():
+    assert np.allclose(g.rotvec(np.eye(4)), 0)
+    for axis, rot in ((0, g.rot_x), (1, g.rot_y), (2, g.rot_z)):
+        for a in (0.3, 2.9, math.pi):
+            v = g.rotvec(rot(a))
+            assert math.isclose(np.linalg.norm(v), a, abs_tol=1e-9)
+            assert math.isclose(abs(v[axis]), a, abs_tol=1e-9)
+
+
+@pytest.mark.parametrize("level", ("L2", "L3", "L4"))
+def test_the_truths_ik_reaches_the_grasp_the_right_way_up(level):
+    """The IK once took a gripper turned half a turn for solved (#586): check its answers by FK."""
+    s = spec.generate(level, 0, KEY)
+    t = Truth(s)
+    found = 0
+    for name, m in spec.pick_place_poses(s["workcell"]).items():
+        for seed in range(3):
+            q = t.ik(m, seed=seed, tries=5)
+            if q is None:
+                continue
+            found += 1
+            tcp = t.link_frames(q)["tcp"]
+            assert np.linalg.norm(tcp[:3, 3] - m[:3, 3]) < 1e-4, name
+            assert g.angle_between(tcp, m) < 1e-3, name
+    assert found
+
+
 def test_the_l5_defects_are_planted_and_only_in_l5(made):
     import yaml
 
