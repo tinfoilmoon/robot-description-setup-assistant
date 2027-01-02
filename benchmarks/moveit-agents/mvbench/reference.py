@@ -202,19 +202,43 @@ def _srdf(spec: dict[str, Any]) -> str:
     return "".join(out)
 
 
-def disabled_pairs(spec: dict[str, Any], samples: int = 3000,
+FULL_EXCLUSION_SAMPLES = 30000
+EXCLUSION_SAMPLES = FULL_EXCLUSION_SAMPLES  # tests lower it: most do not need the exclusions
+
+
+def disabled_pairs(spec: dict[str, Any], samples: int | None = None,
                    seed: int = 0) -> list[tuple[frozenset[str], str]]:
     """What the reference excludes: adjacent bodies, and pairs that never touch in `samples`
-    random states within the limits (as the MoveIt Setup Assistant does)."""
+    random states within the limits (as the MoveIt Setup Assistant does). Enough samples that
+    a pair touching in 1 of 4000 states (gate 5's test) is found: 3000 missed such pairs."""
+    samples = EXCLUSION_SAMPLES if samples is None else samples
     t = Truth(spec)
     links = list(spec["bodies"])
     adjacent = t.adjacent()
     lim = t.limits()
     rng = np.random.default_rng(seed)
+    left = {frozenset((a, b)) for i, a in enumerate(links) for b in links[i + 1:]} - adjacent
     seen: set[frozenset[str]] = set()
     for _ in range(samples):
+        if not left:
+            break
         q = {j: rng.uniform(v["lower"], v["upper"]) for j, v in lim.items()}
-        seen |= t.colliding_pairs(q)
+        by: dict[str, list[g.Box]] = {}
+        for link, b in t.boxes(q):
+            by.setdefault(link, []).append(b)
+        # bounding spheres first: the exact box test only for pairs that can touch
+        ball = {link: [(b.pose[:3, 3], float(np.linalg.norm(b.size)) / 2) for b in bs]
+                for link, bs in by.items()}
+        hit = set()
+        for p in left:
+            a, b = tuple(p)
+            for (ca, ra), x in zip(ball.get(a, []), by.get(a, []), strict=True):
+                if any(np.linalg.norm(ca - cb) <= ra + rb and g.boxes_overlap(x, y)
+                       for (cb, rb), y in zip(ball.get(b, []), by.get(b, []), strict=True)):
+                    hit.add(p)
+                    break
+        seen |= hit
+        left -= hit
     out = [(p, "Adjacent") for p in sorted(adjacent, key=sorted)]
     for i, a in enumerate(links):
         for b in links[i + 1:]:
