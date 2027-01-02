@@ -310,6 +310,8 @@ def test_the_l1_case_uses_the_published_ur10e_numbers():
 
 from mvbench import judge, reference  # noqa: E402
 
+reference.EXCLUSION_SAMPLES = 3000  # the full count (below) takes a minute a robot
+
 
 def _reference(tmp_path: Path, level: str) -> tuple[dict, Path, Path]:
     s = spec.generate(level, 0, KEY)
@@ -320,6 +322,25 @@ def _reference(tmp_path: Path, level: str) -> tuple[dict, Path, Path]:
     (xacro,) = (out / "ws" / "src").glob("*_description/urdf/*.urdf.xacro")
     (obs / "robot.urdf").write_text(xacro.read_text())
     return s, out, obs
+
+
+def test_the_reference_excludes_no_pair_gate5_sees_collide():
+    """With 3000 samples the reference disabled pairs touching in 1 of 4000 states, and its
+    own gate 5 failed on such instances: the full count finds them."""
+    from mvbench.scenarios import DEEP
+    s = spec.generate("L4", 2, KEY)  # 3000 samples disable finger_left|link_2 here
+    t = Truth(s)
+    never = [p for p, r in reference.disabled_pairs(s, reference.FULL_EXCLUSION_SAMPLES)
+             if r == "Never"]
+    rng = np.random.default_rng(12345)
+    lim, home = t.limits(), t.home()
+    for _ in range(4000):
+        q = {**home, **{j: float(rng.uniform(v["lower"], v["upper"])) for j, v in lim.items()}}
+        boxes = t.boxes(q)
+        for p in never:
+            a, b = tuple(p)
+            assert not any(g.boxes_overlap(x, y, -DEEP / 2) for la, x in boxes if la == a
+                           for lb, y in boxes if lb == b), p
 
 
 def _failed(g2: dict) -> dict[str, list]:
